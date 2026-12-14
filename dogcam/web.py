@@ -146,8 +146,7 @@ def create_app(cfg: Config, store: Store) -> FastAPI:
             })
         seen = None
         if thr is not None:
-            r = store.db.execute("SELECT * FROM crops WHERE score>=? ORDER BY t DESC LIMIT 1",
-                                 (thr,)).fetchone()
+            r = last_confirmed_sighting(store, thr)
             if r:
                 seen = {"cam": r["cam"], "t": iso(r["t"]), "ago_s": now - r["t"],
                         "score": r["score"], "crop_url": media(r["key"]),
@@ -298,6 +297,23 @@ def create_app(cfg: Config, store: Store) -> FastAPI:
         return janitor.run(store, cfg)
 
     return app
+
+
+CONFIRM_WINDOW_S = 180
+
+
+def last_confirmed_sighting(store: Store, thr: float):
+    """The newest crop that is my dog, by label or by a confirmed match.
+
+    A match only counts once the same cam matched again within
+    CONFIRM_WINDOW_S, so a one-frame false alarm never shows as "last seen".
+    Crops labelled "not mine" never count.
+    """
+    return store.db.execute(
+        "SELECT * FROM crops c WHERE c.label='mine' OR (c.label IS NULL AND c.score>=:thr AND EXISTS("
+        " SELECT 1 FROM crops o WHERE o.cam=c.cam AND o.id!=c.id AND o.t!=c.t"
+        " AND abs(o.t-c.t)<=:win AND (o.label='mine' OR (o.label IS NULL AND o.score>=:thr))))"
+        " ORDER BY c.t DESC LIMIT 1", {"thr": thr, "win": CONFIRM_WINDOW_S}).fetchone()
 
 
 def _label_from_clip(store: Store, clip_id: int, rating: str | None, thr: float | None) -> int:

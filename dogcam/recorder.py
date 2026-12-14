@@ -222,7 +222,11 @@ class Recorder(threading.Thread):
         pipe, cam, store = self.pipe, self.cam, self.pipe.store
         rc, pol = pipe.cfg.record, pipe.cfg.storage.clips
         motion = float(np.percentile(motions, 75)) if motions else 0.0
-        if seconds < rc.min_clip_seconds or best_img is None:
+        if best_img is None:
+            store.finish_clip(clip_id, None, None, None, None, time.time(), None)
+            log.info("%s: dog not confirmed after the trigger (%.0fs), dropped", cam.name, seconds)
+            return
+        if seconds < rc.min_clip_seconds:
             store.finish_clip(clip_id, None, None, None, None, time.time(), None)
             log.info("%s: clip too short (%.0fs), dropped", cam.name, seconds)
             return

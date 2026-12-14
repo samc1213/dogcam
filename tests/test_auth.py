@@ -96,3 +96,20 @@ def test_required_without_hash_refuses_to_start(tmp_path):
 def test_no_hash_means_open(tmp_path):
     c = client(tmp_path, password_hash=None)
     assert c.get("/api/status").status_code == 200
+
+
+def test_last_seen_needs_confirmation_and_skips_not_mine(tmp_path):
+    import numpy as np
+    from dogcam.web import last_confirmed_sighting
+    st = Store(tmp_path)
+    e = np.ones(4, np.float32)
+    add = lambda key, t, cam, score, label=None: st.add_crop(key, t, cam, "f" + key, (0, 0, 1, 1), 0.9,
+                                                            b"x", e, score, label=label)
+    add("a", 1000, "Room A", 0.95)              # confirmed by b
+    add("b", 1060, "Room A", 0.90)
+    add("lone", 5000, "Room B", 0.99)           # one-frame false alarm: no partner
+    add("nope", 6000, "Room C", 0.99, "not")    # labelled not mine
+    add("nope2", 6050, "Room C", 0.99)          # its only partner is labelled not mine
+    assert last_confirmed_sighting(st, 0.8)["key"] == "b"
+    add("me", 4000, "Room D", 0.10, "mine")     # a "mine" label counts on its own
+    assert last_confirmed_sighting(st, 0.8)["key"] == "me"
