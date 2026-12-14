@@ -51,6 +51,19 @@ notes. Any value can be overridden from the environment by its path, e.g.
 
 `python -m dogcam config` prints the effective configuration.
 
+## Login
+
+Set a password before putting the UI on the internet:
+
+```sh
+python -m dogcam hash-password          # or: docker run --rm -it ghcr.io/samc1213/dogcam python -m dogcam hash-password
+```
+
+Put the output in `web.auth.password_hash` (or `DOGCAM__WEB__AUTH__PASSWORD_HASH`),
+and set `web.auth.required: true` so the UI refuses to start if the hash is
+ever missing. Only the hash is stored; sessions are signed cookies that last
+`session_days`, and changing the password signs everyone out.
+
 ## Storage
 
 All state lives in `storage.data_dir`:
@@ -74,3 +87,4 @@ Back up the whole directory to keep your labels.
 | `train` | train a model from the current labels |
 | `janitor` | enforce storage caps now |
 | `config` | print the effective config |
+| `hash-password` | make a `web.auth.password_hash` |

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐕</text></svg>">
+<title>Sign in · {{title}}</title>
+<style>
+  :root { --bg:#f6f4ef; --card:#fff; --ink:#1f1d1a; --muted:#7a746b; --line:#e4dfd5; --accent:#1f8a4c; --bad:#c0392b; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#191816; --card:#24221f; --ink:#ece8e1; --muted:#9a948a; --line:#36332e; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; font:16px/1.45 system-ui, sans-serif;
+         background:var(--bg); color:var(--ink); }
+  form { width:min(340px, 90vw); background:var(--card); border:1px solid var(--line); border-radius:12px; padding:26px; }
+  h1 { margin:0 0 4px; font-size:22px; }
+  p { margin:0 0 18px; color:var(--muted); font-size:14px; }
+  label { display:block; font-size:14px; margin-bottom:6px; }
+  input[type=password] { width:100%; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:8px;
+                         background:var(--bg); color:var(--ink); }
+  button { margin-top:16px; width:100%; font:inherit; font-weight:600; padding:10px; border:0; border-radius:8px;
+           background:var(--accent); color:#fff; cursor:pointer; }
+  .error { color:var(--bad); font-size:14px; margin:12px 0 0; min-height:1em; }
+</style>
+</head>
+<body>
+<form method="post" action="/login">
+  <h1>🐕 {{title}}</h1>
+  <p>Sign in to see the dog.</p>
+  <label for="password">Password</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+  <input type="hidden" name="next" value="{{next}}">
+  <button type="submit">Sign in</button>
+  <div class="error" role="alert">{{error}}</div>
+</form>
+</body>
+</html>

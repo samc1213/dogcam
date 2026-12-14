@@ -169,10 +169,25 @@ class Storage(BaseModel):
     janitor_interval_seconds: float = 600
 
 
+class Auth(BaseModel):
+    """Login for the web UI. Off while password_hash is unset.
+
+    Make a hash with `python -m dogcam hash-password`.
+    """
+    password_hash: str | None = None
+    # Refuse to start without a password_hash. Set this wherever the UI is
+    # reachable from the internet, so a missing secret can't leave it open.
+    required: bool = False
+    session_days: float = 30
+    max_failures_per_client: int = 10  # per 15 minutes
+    max_failures_total: int = 50  # per 15 minutes, across all clients
+
+
 class Web(BaseModel):
     host: str = "0.0.0.0"
     port: int = 8000
     title: str = "Dogcam"
+    auth: Auth = Auth()
 
 
 class Config(BaseModel):

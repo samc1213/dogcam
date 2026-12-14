@@ -17,6 +17,7 @@
   header h1 { margin:0; font-size:19px; }
   nav a { color:var(--muted); margin-right:14px; text-decoration:none; }
   nav a.on { color:var(--ink); font-weight:600; }
+  nav .linkish { background:none; border:0; padding:0; color:var(--muted); font:inherit; cursor:pointer; }
   .pill { font-size:12px; padding:2px 9px; border-radius:10px; background:var(--line); color:var(--muted); }
   .pill.on { background:var(--accent); color:#fff; }
   .pill:empty { display:none; }
@@ -60,7 +61,7 @@
 <body>
 <header>
   <h1>{{title}}</h1>
-  <nav><a class="on" href="/">Home</a><a href="/label">Label</a></nav>
+  <nav><a class="on" href="/">Home</a><a href="/label">Label</a>{{signout}}</nav>
   <span id="worker" class="pill">…</span>
 </header>
 <main>

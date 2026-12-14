@@ -5,6 +5,7 @@
     python -m dogcam train           train a model from the current labels
     python -m dogcam janitor         enforce storage caps once
     python -m dogcam config          print the effective config
+    python -m dogcam hash-password   make web.auth.password_hash (prompts, or reads stdin)
     python -m dogcam import-legacy DIR [LABELS.json]
                                      import crops saved by the first prototype
 """
@@ -30,10 +31,27 @@ def main(argv=None):
     sub.add_parser("train")
     sub.add_parser("janitor")
     sub.add_parser("config")
+    sub.add_parser("hash-password")
     imp = sub.add_parser("import-legacy")
     imp.add_argument("raw_dir", type=Path)
     imp.add_argument("labels", type=Path, nargs="?")
     a = ap.parse_args(argv)
+
+    if a.cmd == "hash-password":
+        import getpass
+        import sys
+
+        from .auth import hash_password
+        if sys.stdin.isatty():
+            pw = getpass.getpass("Password: ")
+            if pw != getpass.getpass("Again: "):
+                sys.exit("passwords differ")
+        else:
+            pw = sys.stdin.readline().rstrip("\r\n")
+        if len(pw) < 8:
+            sys.exit("use at least 8 characters")
+        print(hash_password(pw))
+        return
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)

@@ -90,3 +90,9 @@ web:
   host: 0.0.0.0
   port: 8000
   title: Dogcam
+  auth:                       # single-password login; off while password_hash is unset
+    password_hash: null       # from `python -m dogcam hash-password`
+    required: false           # true = refuse to start without a password_hash
+    session_days: 30
+    max_failures_per_client: 10   # wrong passwords per 15 minutes
+    max_failures_total: 50

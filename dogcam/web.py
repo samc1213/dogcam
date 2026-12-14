@@ -1,20 +1,26 @@
 """Web UI and JSON API: where's my dog, clips, labelling, training."""
 from __future__ import annotations
 
+import asyncio
+import html
 import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import parse_qs, quote
 from zoneinfo import ZoneInfo
 
-from fastapi import Body, FastAPI, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
-from . import identify, janitor
+from . import auth, identify, janitor
 from .config import Config
 from .store import Store
 
 PAGES = Path(__file__).parent / "pages"
+SIGNOUT = ('<form method="post" action="/logout" style="display:inline">'
+           '<button class="linkish" type="submit">Sign out</button></form>')
 
 
 def create_app(cfg: Config, store: Store) -> FastAPI:
@@ -37,9 +43,66 @@ def create_app(cfg: Config, store: Store) -> FastAPI:
         d = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=tz)
         return d.timestamp(), (d + timedelta(days=1)).timestamp()
 
-    def page(name: str) -> HTMLResponse:
-        html = (PAGES / name).read_text(encoding="utf-8").replace("{{title}}", cfg.web.title)
-        return HTMLResponse(html)
+    def page(name: str, status: int = 200, **values: str) -> HTMLResponse:
+        text = (PAGES / name).read_text(encoding="utf-8").replace("{{title}}", html.escape(cfg.web.title))
+        for k, v in values.items():
+            text = text.replace("{{" + k + "}}", html.escape(v))
+        text = text.replace("{{signout}}", SIGNOUT if ac.password_hash else "")
+        return HTMLResponse(text, status_code=status)
+
+    # -- login -------------------------------------------------------------
+    ac = cfg.web.auth
+    if ac.required and not ac.password_hash:
+        raise SystemExit("web.auth.required is set but web.auth.password_hash is empty;"
+                         " make one with `python -m dogcam hash-password`")
+    if ac.password_hash:
+        sessions = auth.Sessions(ac.password_hash, store.dir / "session_secret", ac.session_days)
+        throttle = auth.Throttle(ac.max_failures_per_client, ac.max_failures_total)
+        public = {"/login", "/favicon.ico"}
+
+        @app.middleware("http")
+        async def require_login(request: Request, call_next):
+            if request.url.path in public or sessions.valid(request.cookies.get(auth.COOKIE)):
+                return await call_next(request)
+            if request.url.path.startswith(("/api/", "/media/", "/openapi")):
+                return JSONResponse({"detail": "login required"}, status_code=401)
+            target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+            return RedirectResponse("/login?next=" + quote(target), status_code=303)
+
+        def client_ip(request: Request) -> str:
+            # nginx sets X-Real-IP; the app is only reachable through it.
+            return request.headers.get("x-real-ip") or (request.client.host if request.client else "?")
+
+        def safe_next(n: str | None) -> str:
+            return n if n and n.startswith("/") and not n.startswith("//") else "/"
+
+        @app.get("/login", response_class=HTMLResponse)
+        def login_page(next: str = "/"):
+            return page("login.html", error="", next=safe_next(next))
+
+        @app.post("/login")
+        async def login(request: Request):
+            form = parse_qs((await request.body()).decode(errors="replace"))
+            nxt = safe_next(form.get("next", ["/"])[0])
+            who = client_ip(request)
+            if throttle.blocked(who):
+                return page("login.html", 429, error="Too many attempts. Try again in a few minutes.", next=nxt)
+            ok = await run_in_threadpool(auth.verify_password, form.get("password", [""])[0], ac.password_hash)
+            if not ok:
+                throttle.fail(who)
+                await asyncio.sleep(1)
+                return page("login.html", 401, error="Wrong password.", next=nxt)
+            resp = RedirectResponse(nxt, status_code=303)
+            https = request.headers.get("x-forwarded-proto") == "https" or request.url.scheme == "https"
+            resp.set_cookie(auth.COOKIE, sessions.issue(), max_age=int(ac.session_days * 86400),
+                            httponly=True, samesite="lax", secure=https, path="/")
+            return resp
+
+    @app.post("/logout")
+    def logout():
+        resp = RedirectResponse("/login" if ac.password_hash else "/", status_code=303)
+        resp.delete_cookie(auth.COOKIE, path="/")
+        return resp
 
     @app.get("/", response_class=HTMLResponse)
     def index():

@@ -17,6 +17,7 @@
   header h1 { font-size:19px; margin:0; }
   nav a { color:var(--muted); margin-right:14px; text-decoration:none; }
   nav a.on { color:var(--ink); font-weight:600; }
+  nav .linkish { background:none; border:0; padding:0; color:var(--muted); font:inherit; cursor:pointer; }
   select, button { font:inherit; padding:5px 10px; border:1px solid var(--line); border-radius:7px; background:var(--card); color:var(--ink); cursor:pointer; }
   button.primary { background:var(--mine); color:#fff; border-color:var(--mine); }
   .hint { color:var(--muted); font-size:13px; }
@@ -43,7 +44,7 @@
 <body>
 <header>
   <h1>{{title}}</h1>
-  <nav><a href="/">Home</a><a class="on" href="/label">Label</a></nav>
+  <nav><a href="/">Home</a><a class="on" href="/label">Label</a>{{signout}}</nav>
   <select id="sort">
     <option value="score">Most like my dog</option>
     <option value="uncertain">Model unsure</option>
