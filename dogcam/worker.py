@@ -22,7 +22,8 @@ def in_window(s: Schedule, now: datetime | None = None) -> bool:
         return True
     now = now or datetime.now(ZoneInfo(s.timezone))
     now = now.astimezone(ZoneInfo(s.timezone))
-    return DAYS[now.weekday()] in s.days and s.start <= now.time() < s.end
+    start, end = s.start.replace(tzinfo=None), s.end.replace(tzinfo=None)  # wall-clock in s.timezone
+    return DAYS[now.weekday()] in s.days and start <= now.time() < end
 
 
 class Worker:

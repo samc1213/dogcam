@@ -133,3 +133,30 @@ def test_train_prototype_then_classifier_with_frame_negatives(store):
     s = dict(store.db.execute("SELECT key, score FROM crops").fetchall())
     assert s["crops/m5.jpg"] > s["crops/o5.jpg"]
     assert identify.load(store).version == m.version
+
+
+@pytest.mark.parametrize("text", ["19:00", "'19:00'", "19:00:00"])
+def test_times_are_not_base60_numbers(text):
+    # PyYAML's default loader reads 19:00 as 1140; that crash-looped the worker.
+    c = cfg_with(SCHEDULE__START="07:00", SCHEDULE__END=text)
+    assert c.schedule.start.hour == 7 and c.schedule.end.hour == 19 and c.schedule.end.minute == 0
+    tz = ZoneInfo(c.schedule.timezone)
+    assert in_window(c.schedule, datetime(2026, 12, 14, 16, 30, tzinfo=tz))
+    assert not in_window(c.schedule, datetime(2026, 12, 14, 19, 30, tzinfo=tz))
+
+
+def test_file_times_unquoted(tmp_path):
+    f = tmp_path / "c.yaml"
+    f.write_text(
+        "schedule:\n"
+        "  start: 7:30\n"
+        "  end: 19:00\n"
+        "poll:\n"
+        "  interval_seconds: 1.5e1\n"
+        "storage:\n"
+        "  clips:\n"
+        "    max_gb: 20\n"
+    )
+    c = config.load(f, {})
+    assert (c.schedule.start.hour, c.schedule.start.minute, c.schedule.end.hour) == (7, 30, 19)
+    assert c.poll.interval_seconds == 15 and c.storage.clips.max_gb == 20

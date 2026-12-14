@@ -12,11 +12,12 @@ Values are parsed as YAML, so numbers, booleans and lists work.
 from __future__ import annotations
 
 import os
+import re
 from datetime import time
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
@@ -58,6 +59,14 @@ class Schedule(BaseModel):
     start: time = time(7, 0)
     end: time = time(19, 0)
     always_on: bool = False  # ignore the window (handy for testing)
+
+    @field_validator("start", "end", mode="before")
+    @classmethod
+    def _pad_hour(cls, v):
+        # Accept 7:30 as well as 07:30.
+        if isinstance(v, str) and re.fullmatch(r"\d:\d\d(:\d\d)?", v.strip()):
+            return "0" + v.strip()
+        return v
 
 
 class Poll(BaseModel):
@@ -201,6 +210,35 @@ class Config(BaseModel):
     web: Web = Web()
 
 
+class _Loader(yaml.SafeLoader):
+    """SafeLoader without YAML 1.1's base-60 numbers.
+
+    Plain PyYAML reads an unquoted 19:00 as the integer 1140, which turns a
+    schedule end of 7 pm into 00:19 UTC. Here times stay strings.
+    """
+
+
+_Loader.yaml_implicit_resolvers = {
+    ch: [(tag, rx) for tag, rx in rs
+         if tag not in ("tag:yaml.org,2002:int", "tag:yaml.org,2002:float")]
+    for ch, rs in yaml.SafeLoader.yaml_implicit_resolvers.items()
+}
+_Loader.add_implicit_resolver(
+    "tag:yaml.org,2002:int", re.compile(r"^[-+]?(?:0|[1-9][0-9_]*|0x[0-9a-fA-F_]+|0o[0-7_]+)$"),
+    list("-+0123456789"))
+_Loader.add_implicit_resolver(
+    "tag:yaml.org,2002:float",
+    re.compile(r"^(?:[-+]?(?:[0-9][0-9_]*)\.[0-9_]*(?:[eE][-+]?[0-9]+)?"
+               r"|[-+]?(?:[0-9][0-9_]*)(?:[eE][-+]?[0-9]+)"
+               r"|\.[0-9_]+(?:[eE][-+]?[0-9]+)?"
+               r"|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$"),
+    list("-+0123456789."))
+
+
+def _yaml(text: str):
+    return yaml.load(text, Loader=_Loader)  # noqa: S506 - a SafeLoader subclass
+
+
 def _apply_env(raw: dict, env: dict[str, str]) -> dict:
     for key, val in env.items():
         if not key.startswith("DOGCAM__"):
@@ -209,12 +247,12 @@ def _apply_env(raw: dict, env: dict[str, str]) -> dict:
         node = raw
         for p in path[:-1]:
             node = node.setdefault(p, {})
-        node[path[-1]] = yaml.safe_load(val)
+        node[path[-1]] = _yaml(val)
     return raw
 
 
 def load(path: str | os.PathLike | None = None,
          env: dict[str, str] | None = None) -> Config:
     path = Path(path or os.environ.get("DOGCAM_CONFIG", "config.yaml"))
-    raw = yaml.safe_load(path.read_text()) if path.exists() else {}
+    raw = _yaml(path.read_text()) if path.exists() else {}
     return Config.model_validate(_apply_env(raw or {}, dict(os.environ if env is None else env)))
