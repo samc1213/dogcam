@@ -50,12 +50,22 @@ class Model:
         return S[:, -min(3, S.shape[1]):].mean(1)
 
 
-def _iou(a, b) -> float:
+def _overlap_of_smaller(a, b) -> float:
+    """Intersection as a share of the smaller box.
+
+    Unlike IoU this is high when one box sits inside the other, which is
+    what a second detection of the same dog (just its head or back half, or
+    a looser box around it and a neighbour) looks like.
+    """
     ix = max(0, min(a[2], b[2]) - max(a[0], b[0]))
     iy = max(0, min(a[3], b[3]) - max(a[1], b[1]))
-    inter = ix * iy
-    ua = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
-    return inter / ua if ua else 0.0
+    small = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    return ix * iy / small if small else 0.0
+
+
+# A crop overlapping a "mine" box by more than this may well be the same dog,
+# so it is never used as an implied negative.
+FRAME_NEGATIVE_MAX_OVERLAP = 0.1
 
 
 def training_set(store: Store, cfg: Identify):
@@ -75,7 +85,8 @@ def training_set(store: Store, cfg: Identify):
             cand, Xc = store.embeddings(
                 f"emb IS NOT NULL AND label IS NULL AND frame_key IN ({qs})", tuple(boxes))
             keep = [i for i, r in enumerate(cand)
-                    if all(_iou(json.loads(r["box"]), b) < 0.3 for b in boxes[r["frame_key"]])]
+                    if all(_overlap_of_smaller(json.loads(r["box"]), b) <= FRAME_NEGATIVE_MAX_OVERLAP
+                           for b in boxes[r["frame_key"]])]
             if keep:
                 X = np.concatenate([X, Xc[keep]]) if len(X) else Xc[keep]
                 y += [0] * len(keep)

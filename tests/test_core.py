@@ -160,3 +160,16 @@ def test_file_times_unquoted(tmp_path):
     c = config.load(f, {})
     assert (c.schedule.start.hour, c.schedule.start.minute, c.schedule.end.hour) == (7, 30, 19)
     assert c.poll.interval_seconds == 15 and c.storage.clips.max_gb == 20
+
+
+def test_second_box_on_my_dog_is_not_a_frame_negative(store):
+    # The detector sometimes boxes one dog twice: whole body, and just its back
+    # half. IoU between those is low, but the half box is still my dog.
+    t = time.time()
+    add_crop(store, "crops/mine.jpg", t, label="mine", frame="f", box=(100, 100, 400, 300))
+    add_crop(store, "crops/half.jpg", t, frame="f", box=(250, 120, 400, 300))  # IoU ~0.45 of whole
+    add_crop(store, "crops/head.jpg", t, frame="f", box=(100, 100, 180, 160))  # IoU ~0.08
+    add_crop(store, "crops/loose.jpg", t, frame="f", box=(80, 90, 700, 400))   # mine + a neighbour
+    add_crop(store, "crops/other.jpg", t, frame="f", box=(900, 100, 1100, 300))
+    X, y, _, n = identify.training_set(store, config.Identify())
+    assert n == 1  # only the separate dog
