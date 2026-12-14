@@ -58,7 +58,7 @@ def main(argv=None):
         from . import identify
         m = identify.train(store, cfg.identify)
         print(json.dumps({"version": m.version, "kind": m.kind, "threshold": m.threshold,
-                          "metrics": m.metrics}, indent=1))
+                          "metrics": m.metrics}, indent=4))
     elif a.cmd == "janitor":
         from . import janitor
         print(janitor.run(store, cfg))
