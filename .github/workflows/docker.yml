@@ -1,0 +1,68 @@
+name: Test, build and push
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      - run: uv run pytest -q
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build for smoke test
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: dogcam:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test (offline)
+        run: |
+          docker run --rm --network none dogcam:test python -m dogcam config > /dev/null
+          docker run --rm --network none dogcam:test python -c "
+          from dogcam import web, worker, recorder
+          from dogcam.config import load
+          from dogcam.detect import DogDetector
+          from dogcam.embed import Embedder
+          from PIL import Image
+          cfg = load()
+          DogDetector(cfg.detector)(Image.new('RGB', (640, 480)))
+          print(Embedder(cfg.identify.embed_model)([Image.new('RGB', (64, 64))]).shape)
+          "
+
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        if: github.event_name != 'pull_request'
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/dogcam:latest
+            ghcr.io/${{ github.repository_owner }}/dogcam:sha-${{ github.sha }}

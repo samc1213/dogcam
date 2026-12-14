@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐕</text></svg>">
+<title>Label · {{title}}</title>
+<style>
+  :root { --bg:#f6f4ef; --card:#fff; --ink:#1f1d1a; --muted:#7a746b; --line:#e4dfd5; --mine:#1f8a4c; --not:#c0392b; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#191816; --card:#24221f; --ink:#ece8e1; --muted:#9a948a; --line:#36332e; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  header { position:sticky; top:0; z-index:5; background:var(--bg); border-bottom:1px solid var(--line);
+           padding:12px 20px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:19px; margin:0; }
+  nav a { color:var(--muted); margin-right:14px; text-decoration:none; }
+  nav a.on { color:var(--ink); font-weight:600; }
+  select, button { font:inherit; padding:5px 10px; border:1px solid var(--line); border-radius:7px; background:var(--card); color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--mine); color:#fff; border-color:var(--mine); }
+  .hint { color:var(--muted); font-size:13px; }
+  #status { color:var(--muted); font-size:13px; margin-left:auto; }
+  main { padding:14px 20px 60px; }
+  .grid { display:flex; flex-wrap:wrap; gap:8px; }
+  .tile { position:relative; width:150px; background:var(--card); border:3px solid transparent; border-radius:8px;
+          overflow:hidden; cursor:pointer; box-shadow:0 1px 2px rgba(0,0,0,.08); }
+  .tile img { display:block; width:100%; height:150px; object-fit:contain; background:#111; }
+  .tile .meta { font-size:11px; color:var(--muted); padding:3px 6px; display:flex; justify-content:space-between; gap:4px; }
+  .tile .meta a { color:var(--muted); }
+  .tile .score { position:absolute; top:6px; right:6px; background:rgba(0,0,0,.6); color:#fff; font-size:11px; padding:1px 6px; border-radius:8px; }
+  .tile.mine { border-color:var(--mine); }
+  .tile.not { border-color:var(--not); opacity:.55; }
+  .tile.mine::after, .tile.not::after { position:absolute; top:6px; left:6px; color:#fff; font-size:12px; font-weight:600; padding:2px 8px; border-radius:10px; }
+  .tile.mine::after { content:"Mine"; background:var(--mine); }
+  .tile.not::after { content:"Not mine"; background:var(--not); }
+  .tile.over { box-shadow:0 0 0 2px var(--mine) inset; }
+  #more { margin:18px 0; }
+  #frame { position:fixed; inset:0; background:rgba(0,0,0,.85); display:none; align-items:center; justify-content:center; z-index:10; }
+  #frame img { max-width:95vw; max-height:92vh; }
+</style>
+</head>
+<body>
+<header>
+  <h1>{{title}}</h1>
+  <nav><a href="/">Home</a><a class="on" href="/label">Label</a></nav>
+  <select id="sort">
+    <option value="score">Most like my dog</option>
+    <option value="uncertain">Model unsure</option>
+    <option value="time">Newest</option>
+  </select>
+  <select id="label">
+    <option value="unlabeled">Unlabelled</option>
+    <option value="mine">Labelled mine</option>
+    <option value="not">Labelled not mine</option>
+    <option value="all">All</option>
+  </select>
+  <select id="cam"><option value="">All cams</option></select>
+  <button id="rest-not" title="Mark every unlabelled crop on screen as not mine">Rest on screen → not mine</button>
+  <button class="primary" id="train">Retrain</button>
+  <span id="status"></span>
+</header>
+<main>
+  <p class="hint">Click once = mine, twice = not mine, three times = clear. Labels save as you click.
+    "Model unsure" shows the crops the model finds hardest, which teach it the most.</p>
+  <div class="grid" id="grid"></div>
+  <button id="more">Load more</button>
+</main>
+<div id="frame"><img alt="Full frame"></div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let offset = 0, thr = null, pending = {}, timer;
+const PAGE = 120;
+
+async function loadCams() {
+  const s = await (await fetch('/api/status')).json();
+  $('#cam').innerHTML = '<option value="">All cams</option>' + s.cams.map(c => `<option>${esc(c.name)}</option>`).join('');
+  const L = s.labels;
+  $('#status').textContent = `${L.mine} mine · ${L.not} not · ${L.since_train} since last train`;
+}
+
+async function load(append) {
+  if (!append) { offset = 0; $('#grid').innerHTML = ''; }
+  const q = new URLSearchParams({sort: $('#sort').value, label: $('#label').value, limit: PAGE, offset});
+  if ($('#cam').value) q.set('cam', $('#cam').value);
+  const r = await (await fetch('/api/crops?' + q)).json();
+  thr = r.threshold;
+  offset += r.crops.length;
+  $('#grid').insertAdjacentHTML('beforeend', r.crops.map(c => `
+    <div class="tile ${c.label || ''}${thr != null && c.score >= thr ? ' over' : ''}" data-key="${esc(c.key)}">
+      ${c.score != null ? `<span class="score">${c.score.toFixed(2)}</span>` : ''}
+      <img loading="lazy" src="${c.url}" alt="">
+      <div class="meta"><span>${esc(c.cam)} · ${new Date(c.t).toLocaleString([], {month:'numeric', day:'numeric', hour:'numeric', minute:'2-digit'})}</span>
+        ${c.frame_url ? `<a href="#" data-frame="${c.frame_url}">frame</a>` : ''}</div>
+    </div>`).join(''));
+  $('#more').style.display = r.crops.length < PAGE ? 'none' : '';
+}
+
+function setLabel(tile, lab) {
+  tile.classList.toggle('mine', lab === 'mine');
+  tile.classList.toggle('not', lab === 'not');
+  pending[tile.dataset.key] = lab;
+  clearTimeout(timer);
+  $('#status').textContent = 'Saving…';
+  timer = setTimeout(save, 400);
+}
+
+async function save() {
+  const body = pending; pending = {};
+  const r = await fetch('/api/labels', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  if (!r.ok) { $('#status').textContent = 'Save failed'; Object.assign(pending, body); return; }
+  loadCams();
+}
+
+$('#grid').addEventListener('click', e => {
+  const f = e.target.closest('[data-frame]');
+  if (f) { e.preventDefault(); $('#frame img').src = f.dataset.frame; $('#frame').style.display = 'flex'; return; }
+  const t = e.target.closest('.tile'); if (!t) return;
+  const cur = t.classList.contains('mine') ? 'mine' : t.classList.contains('not') ? 'not' : '';
+  setLabel(t, {'': 'mine', mine: 'not', not: null}[cur]);
+});
+$('#rest-not').addEventListener('click', () => {
+  const tiles = [...document.querySelectorAll('.tile:not(.mine):not(.not)')];
+  if (!tiles.length || !confirm(`Mark ${tiles.length} unlabelled crops as not mine?`)) return;
+  tiles.forEach(t => setLabel(t, 'not'));
+});
+$('#frame').addEventListener('click', () => $('#frame').style.display = 'none');
+['#sort', '#label', '#cam'].forEach(s => $(s).addEventListener('change', () => load(false)));
+$('#more').addEventListener('click', () => load(true));
+$('#train').addEventListener('click', async () => {
+  if (Object.keys(pending).length) await save();
+  $('#status').textContent = 'Training…';
+  const r = await fetch('/api/train', {method:'POST'});
+  const j = await r.json();
+  if (!r.ok) { $('#status').textContent = j.detail || 'Training failed'; return; }
+  const m = j.metrics;
+  $('#status').textContent = `v${j.version} ${j.kind === 'logreg' ? 'classifier' : 'similarity'}` +
+    (m.precision != null ? ` · held-out precision ${(m.precision*100).toFixed(0)}% recall ${(m.recall*100).toFixed(0)}%` : '') +
+    (m.note ? ' · ' + m.note : '');
+  load(false);
+});
+loadCams(); load(false);
+</script>
+</body>
+</html>

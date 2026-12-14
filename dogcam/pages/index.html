@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐕</text></svg>">
+<title>{{title}}</title>
+<style>
+  :root { --bg:#f6f4ef; --card:#fff; --ink:#1f1d1a; --muted:#7a746b; --line:#e4dfd5;
+          --accent:#1f8a4c; --warn:#b5651d; --bad:#c0392b; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#191816; --card:#24221f; --ink:#ece8e1; --muted:#9a948a; --line:#36332e; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; align-items:center; gap:16px; padding:14px 20px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { margin:0; font-size:19px; }
+  nav a { color:var(--muted); margin-right:14px; text-decoration:none; }
+  nav a.on { color:var(--ink); font-weight:600; }
+  .pill { font-size:12px; padding:2px 9px; border-radius:10px; background:var(--line); color:var(--muted); }
+  .pill.on { background:var(--accent); color:#fff; }
+  .pill:empty { display:none; }
+  main { max-width:1200px; margin:0 auto; padding:18px 20px 60px; display:grid; gap:22px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:0 0 10px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  #hero { display:flex; gap:18px; align-items:center; }
+  #hero img { width:140px; height:140px; object-fit:contain; background:#111; border-radius:8px; }
+  #hero .big { font-size:26px; font-weight:650; }
+  #hero .sub { color:var(--muted); }
+  a.btn, button { font:inherit; padding:6px 12px; border-radius:7px; border:1px solid var(--line);
+                  background:var(--card); color:var(--ink); cursor:pointer; text-decoration:none; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .cams { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:10px; }
+  .cam { border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--card); }
+  .cam img { width:100%; aspect-ratio:4/3; object-fit:cover; display:block; background:#111; }
+  .cam.mine { border:3px solid var(--accent); }
+  .cam .row { display:flex; justify-content:space-between; gap:8px; padding:5px 8px; font-size:13px; }
+  .cam .row span:first-child { white-space:nowrap; }
+  .cam .row span:last-child { text-align:right; }
+  .cam .row span:last-child { color:var(--muted); }
+  .cam.stale img { opacity:.35; }
+  .clips { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:14px; }
+  .clip video { width:100%; aspect-ratio:4/3; background:#111; border-radius:6px; display:block; }
+  .clip .row { display:flex; gap:6px; align-items:center; margin-top:6px; flex-wrap:wrap; font-size:13px; }
+  .clip .row .meta { color:var(--muted); margin-right:auto; flex-basis:100%; }
+  .clip button { padding:3px 8px; }
+  .clip button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .clip button.bad.on { background:var(--bad); border-color:var(--bad); }
+  .toolbar { display:flex; gap:8px; align-items:center; margin-bottom:12px; flex-wrap:wrap; }
+  select { font:inherit; padding:5px 8px; border-radius:7px; border:1px solid var(--line); background:var(--card); color:var(--ink); }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:22px; }
+  @media (max-width: 760px) { .two { grid-template-columns:1fr; } }
+  .bar { height:8px; background:var(--line); border-radius:4px; overflow:hidden; margin:3px 0 10px; }
+  .bar div { height:100%; background:var(--accent); }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:4px 14px; font-size:14px; }
+  .kv span:nth-child(odd) { color:var(--muted); }
+  .empty { color:var(--muted); padding:10px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>{{title}}</h1>
+  <nav><a class="on" href="/">Home</a><a href="/label">Label</a></nav>
+  <span id="worker" class="pill">…</span>
+</header>
+<main>
+  <section class="card" id="hero"></section>
+
+  <section>
+    <h2>Cams</h2>
+    <div class="cams" id="cams"></div>
+  </section>
+
+  <section>
+    <h2>Clips</h2>
+    <div class="toolbar">
+      <select id="day"></select>
+      <select id="sort"><option value="time">Newest first</option><option value="interest">Most interesting</option></select>
+      <span class="pill">👍/👎 = is / isn't my dog (trains the model) · 📌 keep forever</span>
+    </div>
+    <div class="clips" id="clips"></div>
+  </section>
+
+  <div class="two">
+    <section class="card">
+      <h2>Model</h2>
+      <div class="kv" id="model"></div>
+      <p><button class="primary" id="train">Retrain now</button> <span id="trainmsg" class="pill"></span></p>
+    </section>
+    <section class="card">
+      <h2>Storage</h2>
+      <div id="storage"></div>
+    </section>
+  </div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const time = iso => iso ? new Date(iso).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'}) : '';
+function ago(s) { if (s < 90) return 'just now'; if (s < 3600) return Math.round(s/60) + ' min ago';
+  if (s < 86400) return Math.round(s/3600) + ' h ago'; return Math.round(s/86400) + ' days ago'; }
+
+async function status() {
+  const s = await (await fetch('/api/status')).json();
+  const w = s.worker, live = w && (Date.now()/1000 - w.t) < 180;
+  $('#worker').textContent = !live ? 'worker offline' : w.active ? 'watching' : 'outside hours';
+  $('#worker').className = 'pill' + (live && w.active ? ' on' : '');
+
+  const ls = s.last_seen;
+  $('#hero').innerHTML = ls ? `
+      <img src="${ls.crop_url}" alt="Latest sighting">
+      <div><div class="sub">Last seen ${ago(ls.ago_s)}</div>
+        <div class="big">${esc(ls.cam)}</div>
+        <div class="sub">${time(ls.t)} · score ${ls.score.toFixed(2)}${s.recording.length ? ' · recording ' + esc(s.recording.join(', ')) : ''}</div>
+        ${ls.viewer_url ? `<p><a class="btn" target="_blank" rel="noopener" href="${ls.viewer_url}">Watch live</a></p>` : ''}</div>`
+    : `<div><div class="big">Not spotted yet</div><div class="sub">${s.model && s.model.kind === 'logreg' ? 'No confident sighting so far.'
+       : 'The model needs more labels before it can spot your dog. <a href="/label">Label some crops</a>.'}</div></div>`;
+
+  $('#cams').innerHTML = s.cams.map(c => `
+    <div class="cam${c.mine ? ' mine' : ''}${c.fresh ? '' : ' stale'}">
+      ${c.frame_url && c.n_dogs ? `<img loading="lazy" src="${c.frame_url}" alt="">` : `<img alt="">`}
+      <div class="row"><span>${c.viewer_url ? `<a target="_blank" rel="noopener" href="${c.viewer_url}">${esc(c.name)}</a>` : esc(c.name)}</span>
+        <span>${c.mine ? 'your dog · ' : ''}${c.n_dogs ?? '–'} dogs${c.t ? ' · ' + time(c.t) : ''}</span></div>
+    </div>`).join('');
+
+  const m = s.model, L = s.labels;
+  const met = m && m.metrics || {};
+  $('#model').innerHTML = [
+    ['Labels', `${L.mine} mine · ${L.not} not · ${L.since_train} since last train`],
+    ['Model', m ? `v${m.version} · ${m.kind === 'logreg' ? 'classifier' : 'similarity (needs more labels)'}` : 'none yet'],
+    ['Threshold', m && m.threshold != null ? m.threshold.toFixed(3) : '–'],
+    ['Held-out', met.precision != null ? `precision ${(met.precision*100).toFixed(0)}% · recall ${(met.recall*100).toFixed(0)}% · AP ${met.average_precision}` : (met.average_precision != null ? 'AP ' + met.average_precision : '–')],
+    ['Note', met.note || ''],
+  ].filter(r => r[1] !== '').map(([k, v]) => `<span>${k}</span><span>${esc(v)}</span>`).join('');
+
+  const names = {clips:'Clips', kept_clips:'Pinned clips', labeled_crops:'Training crops (kept)', unlabeled_crops:'Unlabelled crops', frames:'Frames'};
+  const st = s.storage;
+  const total = Object.values(st).reduce((a, v) => a + v.gb, 0);
+  $('#storage').innerHTML = Object.entries(names).map(([k, n]) => {
+    const v = st[k]; if (!v) return '';
+    const pct = v.cap_gb ? Math.min(100, v.gb / v.cap_gb * 100) : 0;
+    return `<div>${n}: <b>${v.gb.toFixed(2)} GB</b>${v.cap_gb ? ' of ' + v.cap_gb + ' GB' : ''} · ${v.count}</div>` +
+      (v.cap_gb ? `<div class="bar"><div style="width:${pct}%"></div></div>` : '<div style="height:10px"></div>');
+  }).join('') + `<div>Total ${total.toFixed(2)} GB · prunable ceiling ${s.total_cap_gb} GB</div>`;
+}
+
+async function clips() {
+  const day = $('#day').value, sort = $('#sort').value;
+  const r = await (await fetch(`/api/clips?sort=${sort}` + (day ? `&day=${day}` : ''))).json();
+  if (!$('#day').options.length || $('#day').dataset.n != r.days.length) {
+    const cur = day || r.days[0] || '';
+    $('#day').innerHTML = '<option value="">All days</option>' + r.days.map(d => `<option${d === cur ? ' selected' : ''}>${d}</option>`).join('');
+    $('#day').dataset.n = r.days.length;
+    if (!day && r.days.length) return clips();
+  }
+  $('#clips').innerHTML = r.clips.length ? r.clips.map(c => `
+    <div class="clip" data-id="${c.id}">
+      <video controls preload="none" poster="${c.thumb_url || ''}" src="${c.url}"></video>
+      <div class="row">
+        <span class="meta">${esc(c.cam)} · ${time(c.t_start)} · ${Math.round(c.seconds)}s · motion ${(c.motion ?? 0).toFixed(2)}</span>
+        <button data-act="up" class="${c.rating === 'up' ? 'on' : ''}" title="This is my dog">👍</button>
+        <button data-act="down" class="bad ${c.rating === 'down' ? 'on' : ''}" title="Not my dog">👎</button>
+        <button data-act="pin" class="${c.pinned ? 'on' : ''}" title="Keep forever">📌</button>
+        <button data-act="del" title="Delete">🗑</button>
+      </div>
+    </div>`).join('') : '<div class="empty">No clips yet.</div>';
+}
+
+$('#clips').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  const id = b.closest('.clip').dataset.id, act = b.dataset.act;
+  if (act === 'del') {
+    if (!confirm('Delete this clip?')) return;
+    await fetch(`/api/clips/${id}`, {method:'DELETE'});
+  } else if (act === 'pin') {
+    await fetch(`/api/clips/${id}`, {method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({pinned: !b.classList.contains('on')})});
+  } else {
+    const rating = b.classList.contains('on') ? null : act;
+    await fetch(`/api/clips/${id}`, {method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({rating})});
+  }
+  clips(); status();
+});
+$('#day').addEventListener('change', clips);
+$('#sort').addEventListener('change', clips);
+$('#train').addEventListener('click', async () => {
+  $('#trainmsg').textContent = 'Training…';
+  const r = await fetch('/api/train', {method:'POST'});
+  const j = await r.json();
+  $('#trainmsg').textContent = r.ok ? `v${j.version} ready` : (j.detail || 'failed');
+  status();
+});
+status(); clips();
+setInterval(status, 30000);
+</script>
+</body>
+</html>

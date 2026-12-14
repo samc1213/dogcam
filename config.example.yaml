@@ -1,0 +1,92 @@
+# dogcam configuration. Every key is optional: the values below are the
+# defaults, except `source`, which you must fill in.
+#
+# Any value can be overridden by an environment variable named after its
+# path with double underscores, e.g. DOGCAM__STORAGE__CLIPS__MAX_GB=10.
+
+# The camera server. Open your daycare's cam on idogcam, view the page source,
+# and copy the host and auth= value from the ++hls_mediaplaylist URL. Each
+# cam's viewer id is the id= in its idogcamviewer.php URL.
+source:
+  host: https://EXAMPLE.viewidogcam.com:10000
+  auth: PASTE_AUTH_VALUE
+  quality: 2
+  cams:
+    - {name: Room 1, camera_num: 1, viewer_id: 1000}
+    - {name: Yard, camera_num: 2, viewer_id: 1001}
+
+# When to watch. Outside this window the worker sleeps.
+schedule:
+  timezone: America/Denver
+  days: [mon, tue, wed, thu, fri]
+  start: "07:00"
+  end: "19:00"
+  always_on: false
+
+poll:
+  interval_seconds: 45        # one snapshot per cam per interval
+  warmup_timeout_seconds: 30  # cold streams show a "Loading" card first
+  request_timeout_seconds: 20
+
+detector:
+  weights: yolo11s.pt         # any Ultralytics COCO model; dogs are class 16
+  conf: 0.25
+  imgsz: 1280                 # cams are big and dogs small; 640 misses some
+  crop_padding: 0.15
+
+identify:
+  embed_model: facebook/dinov2-small
+  min_positives: 15           # below these: similarity ranking only,
+  min_negatives: 15           #   and recording stays off
+  frame_negatives: true       # other dogs in a frame with yours are negatives
+  target_precision: 0.9       # threshold tuned on held-out time blocks
+  threshold: null             # set a number to override the tuned threshold
+  retrain_every_labels: 25    # auto-retrain after this many new labels (0 = off)
+
+record:
+  enabled: true
+  max_concurrent: 2
+  post_roll_seconds: 20       # keep going this long after the last sighting
+  max_clip_seconds: 90
+  min_clip_seconds: 6
+  check_every_segments: 2     # re-identify every N 3-second segments
+  stop_when_still_seconds: 45 # end the clip once the dog has been still this long
+  still_motion: 0.08          # motion below this counts as still (0..1)
+  encode:
+    codec: h264               # copy | h264 | hevc | av1
+    max_height: 720           # 0 = camera size
+    crf: 30                   # lower = better and bigger
+    preset: veryfast          # x264/x265 preset; for av1 a number like "8"
+    threads: 2
+
+storage:
+  data_dir: /data
+  crop_quality: 90
+  clips:
+    max_gb: 20
+    max_days: 14
+    prune_order: interest     # interest | oldest
+    keep_thumbs_up: false     # pinned clips are always kept
+    thumbs_down: delete       # delete | prune_first
+    interest:                 # (motion_w*motion + score_w*score + duration_w*min(1, s/60))
+      motion_weight: 1.0      #   halved every age_half_life_days
+      score_weight: 0.3
+      duration_weight: 0.2
+      age_half_life_days: 4
+      min_to_keep: 0.0        # drop finished clips below this (0 = keep all)
+  unlabeled_crops:
+    max_gb: 5
+    max_days: 30
+  frames:                     # full frames are context only; training uses crops
+    save: true
+    max_side: 960
+    quality: 75
+    max_gb: 3
+    max_days: 7
+  total_max_gb: 35            # ceiling over everything except training crops and pinned clips
+  janitor_interval_seconds: 600
+
+web:
+  host: 0.0.0.0
+  port: 8000
+  title: Dogcam

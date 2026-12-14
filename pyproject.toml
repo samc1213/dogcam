@@ -1,0 +1,39 @@
+[project]
+name = "dogcam"
+version = "0.1.0"
+description = "Spot your dog on daycare webcams and keep clips of them"
+requires-python = ">=3.12"
+dependencies = [
+    "av>=19.1.0",
+    "fastapi>=0.168.1",
+    "numpy>=2.5.5",
+    "pillow>=13.0.0",
+    "pydantic>=2.14.4",
+    "pyyaml>=6.0.4",
+    "requests>=2.34.2",
+    "scikit-learn>=1.10.0",
+    "torch>=2.15.0",
+    "torchvision>=0.29.2",
+    "transformers>=5.27.1",
+    "tzdata>=2026.6",
+    "ultralytics>=8.4.239",
+    "uvicorn[standard]>=0.57.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+# CPU-only PyTorch everywhere: the CUDA wheels would add gigabytes to the image.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
