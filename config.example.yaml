@@ -42,6 +42,7 @@ identify:
   target_precision: 0.9       # threshold tuned on held-out time blocks
   threshold: null             # set a number to override the tuned threshold
   retrain_every_labels: 25    # auto-retrain after this many new labels (0 = off)
+  regularization: [1, 3, 10, 30]  # classifier C values to try; best held-out AP wins
 
 record:
   enabled: true

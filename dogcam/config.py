@@ -95,6 +95,8 @@ class Identify(BaseModel):
     target_precision: float = 0.9
     threshold: float | None = None  # set to override the tuned threshold
     retrain_every_labels: int = 25  # auto-retrain after this many new labels; 0 = off
+    # Inverse regularization strengths (C) to try; the best by held-out AP wins.
+    regularization: list[float] = Field(default_factory=lambda: [1, 3, 10, 30])
 
 
 class Encode(BaseModel):

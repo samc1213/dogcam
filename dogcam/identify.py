@@ -123,24 +123,36 @@ def train(store: Store, cfg: Identify) -> Model:
                                    " for a classifier"})
     else:
         from sklearn.linear_model import LogisticRegression
+        from sklearn.metrics import average_precision_score
         from sklearn.model_selection import GroupKFold
+
+        def make(c: float):
+            # sklearn >= 1.10 spells the inverse regularization strength 1/C as alpha.
+            return LogisticRegression(alpha=1 / c, class_weight="balanced", max_iter=5000)
+
         groups = (t // BLOCK_SECONDS).astype(int)
         k = min(5, len(set(groups)))
-        oof = np.full(len(y), np.nan)
+        best_c, oof, best_ap = cfg.regularization[0], np.full(len(y), np.nan), -1.0
         if k >= 2:
-            for tr, te in GroupKFold(n_splits=k).split(X, y, groups):
-                if len(set(y[tr])) < 2:
-                    continue
-                c = LogisticRegression(class_weight="balanced", max_iter=2000)
-                oof[te] = c.fit(X[tr], y[tr]).predict_proba(X[te])[:, 1]
+            # Pick the regularization strength by out-of-fold average precision.
+            for c in cfg.regularization:
+                o = np.full(len(y), np.nan)
+                for tr, te in GroupKFold(n_splits=k).split(X, y, groups):
+                    if len(set(y[tr])) < 2:
+                        continue
+                    o[te] = make(c).fit(X[tr], y[tr]).predict_proba(X[te])[:, 1]
+                h = ~np.isnan(o)
+                ap = average_precision_score(y[h], o[h]) if h.sum() and len(set(y[h])) == 2 else -1
+                if ap > best_ap:
+                    best_c, oof, best_ap = c, o, ap
         have = ~np.isnan(oof)
         thr, metrics = (_tune(y[have], oof[have], cfg.target_precision)
                         if have.sum() and len(set(y[have])) == 2 else (None, {}))
-        metrics["folds"] = k
+        metrics.update(folds=k, C=best_c)
         if thr is None:
             metrics["note"] = (f"no threshold reached {cfg.target_precision:.0%} precision on held-out"
                                " data; recording stays off until more labels")
-        clf = LogisticRegression(class_weight="balanced", max_iter=2000).fit(X, y)
+        clf = make(best_c).fit(X, y)
         m = Model("logreg", clf=clf, threshold=thr, metrics=metrics)
     if cfg.threshold is not None and m.kind == "logreg":
         m.threshold = cfg.threshold
