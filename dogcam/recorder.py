@@ -17,7 +17,7 @@ from PIL import Image
 
 from . import janitor
 from .config import Cam, Encode
-from .grab import decode_frames, is_placeholder
+from .grab import Stream
 from .pipeline import Pipeline, jpeg
 
 log = logging.getLogger(__name__)
@@ -144,9 +144,11 @@ def remux(chunks: list[bytes], out: Path) -> float:
 
 
 class Recorder(threading.Thread):
-    def __init__(self, pipe: Pipeline, cam: Cam, on_done=None):
+    """Turns a running Stream into a clip. Owns the stream and stops it."""
+
+    def __init__(self, pipe: Pipeline, cam: Cam, stream: Stream, on_done=None):
         super().__init__(name=f"rec-{cam.slug}", daemon=True)
-        self.pipe, self.cam, self.on_done = pipe, cam, on_done
+        self.pipe, self.cam, self.stream, self.on_done = pipe, cam, stream, on_done
         self.stop_flag = threading.Event()
 
     def run(self):
@@ -155,6 +157,7 @@ class Recorder(threading.Thread):
         except Exception:
             log.exception("%s: recording failed", self.cam.name)
         finally:
+            self.stream.stop()
             if self.on_done:
                 self.on_done(self.cam)
 
@@ -164,58 +167,53 @@ class Recorder(threading.Thread):
         t0 = time.time()
         clip_id = store.start_clip(cam.name, t0)
         log.info("%s: recording (clip %s)", cam.name, clip_id)
-        seen: set[str] = set()
         chunks: list[bytes] = []
         seconds = 0.0
         last_seen = last_moving = t0
         best, best_img = 0.0, None
         prev = None  # (img, box) of the last confident sighting
         motions: list[float] = []
-        n = 0
+        unchecked = 0  # segments since the last check
         while not self.stop_flag.is_set():
-            try:
-                segs = pipe.hls.playlist(cam)
-            except Exception as e:  # noqa: BLE001
-                log.warning("%s: playlist failed: %s", cam.name, e)
-                segs = []
-            for seg in segs:
-                if seg.url in seen:
-                    continue
-                seen.add(seg.url)
-                data = pipe.hls.fetch(seg)
-                chunks.append(data)
-                seconds += seg.duration
-                n += 1
-                if n % rc.check_every_segments:
-                    continue
-                img = decode_frames(data)[0]
-                if is_placeholder(img):
-                    continue
-                now = time.time()
-                found = pipe.analyze(cam, img, now, clip_id)
+            new = self.stream.drain()
+            if new and not chunks:
+                last_seen = last_moving = time.time()  # warm-up doesn't count
+            for f in new:
+                if seconds >= rc.max_clip_seconds:
+                    break
+                chunks.append(f.data)
+                seconds += f.duration
+                unchecked += 1
+            if new and unchecked >= rc.check_every_segments:
+                # Only the newest: checks can be slower than the stream.
+                unchecked = 0
+                img = new[-1].img
+                found = pipe.analyze(cam, img, time.time(), clip_id)
                 thr = pipe.threshold
                 hits = [f for f in found if thr is not None and f.score is not None and f.score >= thr]
-                if not hits:
-                    continue
-                top = max(hits, key=lambda f: f.score)
-                last_seen = now
-                if top.score > best:
-                    best, best_img = top.score, img
-                if prev is not None:
-                    m = motion_between(prev[0], prev[1], img, top.box)
-                    motions.append(m)
-                    if m >= rc.still_motion:
+                if hits:
+                    now = time.time()  # after the check, so a slow one can't use up the post-roll
+                    top = max(hits, key=lambda f: f.score)
+                    last_seen = now
+                    if top.score > best:
+                        best, best_img = top.score, img
+                    if prev is not None:
+                        m = motion_between(prev[0], prev[1], img, top.box)
+                        motions.append(m)
+                        if m >= rc.still_motion:
+                            last_moving = now
+                    else:
                         last_moving = now
-                else:
-                    last_moving = now
-                prev = (img, top.box)
+                    prev = (img, top.box)
             now = time.time()
-            if now - last_seen > rc.post_roll_seconds or seconds >= rc.max_clip_seconds:
+            patience = rc.post_roll_seconds if chunks else pipe.cfg.poll.warmup_timeout_seconds
+            if now - last_seen > patience or seconds >= rc.max_clip_seconds:
                 break
-            if rc.stop_when_still_seconds and now - last_moving > rc.stop_when_still_seconds:
+            if chunks and rc.stop_when_still_seconds and now - last_moving > rc.stop_when_still_seconds:
                 log.info("%s: dog is still, ending clip", cam.name)
                 break
-            self.stop_flag.wait(1.5)
+            self.stop_flag.wait(0.5)
+        self.stream.stop()
         self._finish(clip_id, t0, chunks, seconds, best, best_img, motions)
 
     def _finish(self, clip_id, t0, chunks, seconds, best, best_img, motions):

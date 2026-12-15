@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import io
+import logging
+import queue
+import threading
 import time
 from dataclasses import dataclass
 from urllib.parse import urljoin
@@ -11,6 +14,8 @@ import requests
 from PIL import Image
 
 from .config import Cam, CamSource, Poll
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -74,3 +79,80 @@ class HlsClient:
             if time.monotonic() > deadline:
                 raise TimeoutError(f"{cam.name}: still 'Loading' after warm-up")
             time.sleep(3)
+
+
+@dataclass
+class Footage:
+    data: bytes
+    duration: float
+    img: Image.Image  # first frame
+
+
+class Stream(threading.Thread):
+    """Downloads a cam continuously, queueing its real (non-'Loading') segments.
+
+    It has its own thread because the server lists only the last few segments
+    (about 9 s) and shuts a stream down soon after the requests stop. Running
+    the models on a frame can take that long, so downloading must not wait.
+    """
+
+    def __init__(self, hls: HlsClient, cam: Cam, poll_seconds: float = 1.5):
+        super().__init__(name=f"stream-{cam.slug}", daemon=True)
+        self.hls, self.cam, self.poll_seconds = hls, cam, poll_seconds
+        self.queue: queue.SimpleQueue[Footage] = queue.SimpleQueue()
+        self._stop_flag = threading.Event()
+        self._seen: set[str] = set()
+        self._last: str | None = None
+
+    def stop(self):
+        self._stop_flag.set()
+
+    def drain(self) -> list[Footage]:
+        out = []
+        while True:
+            try:
+                out.append(self.queue.get_nowait())
+            except queue.Empty:
+                return out
+
+    def run(self):
+        while not self._stop_flag.is_set():
+            try:
+                self.step()
+            except Exception as e:  # noqa: BLE001
+                log.warning("%s: stream: %s", self.cam.name, type(e).__name__)
+            self._stop_flag.wait(self.poll_seconds)
+
+    def step(self):
+        segs = self.hls.playlist(self.cam)
+        urls = [s.url for s in segs]
+        if urls and self._last not in urls and urls[-1] in self._seen:
+            self._seen.clear()  # the stream restarted and is reusing its URLs
+        for seg in segs:
+            if self._stop_flag.is_set():
+                return
+            if seg.url in self._seen:
+                continue
+            self._seen.add(seg.url)
+            self._last = seg.url
+            f = self._footage(seg)
+            if f is not None:
+                self.queue.put(f)
+
+    def _footage(self, seg: Segment) -> Footage | None:
+        for attempt in (1, 2):
+            try:
+                data = self.hls.fetch(seg)
+                break
+            except requests.RequestException as e:
+                # Not the message: it contains the URL, and so the auth value.
+                if attempt == 2:
+                    log.warning("%s: skipped a segment: %s", self.cam.name, type(e).__name__)
+                    return None
+        try:
+            frames = decode_frames(data)
+        except av.error.FFmpegError:
+            return None
+        if not frames or is_placeholder(frames[0]):
+            return None
+        return Footage(data, seg.duration, frames[0])

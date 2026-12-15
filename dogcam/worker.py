@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from . import identify, janitor
 from .config import DAYS, Cam, Config, Schedule
+from .grab import Stream
 from .pipeline import Pipeline
 from .recorder import Recorder
 from .store import Store
@@ -45,17 +46,38 @@ class Worker:
     def _publish_state(self):
         self.store.set("recording", sorted(self.recorders))
 
-    def maybe_record(self, cam: Cam, best: float | None):
-        rc, thr = self.cfg.record, self.pipe.threshold
-        if not rc.enabled or thr is None or best is None or best < thr:
-            return
+    def _can_record(self, cam: Cam) -> bool:
+        rc = self.cfg.record
+        return (rc.enabled and self.pipe.threshold is not None
+                and cam.name not in self.recorders and len(self.recorders) < rc.max_concurrent)
+
+    def analyze_and_record(self, cam: Cam, img) -> int:
+        """Look for my dog in a snapshot and start recording on a match.
+
+        The stream starts before the (slow) analysis: the server would shut it
+        down meanwhile, and the clip should include the moment that set it off.
+        """
         with self.lock:
-            if cam.name in self.recorders or len(self.recorders) >= rc.max_concurrent:
-                return
-            r = Recorder(self.pipe, cam, self._rec_done)
-            self.recorders[cam.name] = r
-            self._publish_state()
-        r.start()
+            stream = Stream(self.pipe.hls, cam) if self._can_record(cam) else None
+        if stream:
+            stream.start()
+        handed_over = False
+        try:
+            found = self.pipe.analyze(cam, img, time.time())
+            best = max((x.score for x in found if x.score is not None), default=None)
+            thr = self.pipe.threshold
+            if stream and thr is not None and best is not None and best >= thr:
+                with self.lock:
+                    if self._can_record(cam):
+                        r = Recorder(self.pipe, cam, stream, self._rec_done)
+                        self.recorders[cam.name] = r
+                        self._publish_state()
+                        r.start()
+                        handed_over = True
+            return len(found)
+        finally:
+            if stream and not handed_over:
+                stream.stop()
 
     # -- one polling pass --------------------------------------------------
     def pass_once(self) -> dict[str, int | str]:
@@ -71,9 +93,7 @@ class Worker:
                 log.warning("%s: %s", cam.name, e)
                 summary[cam.name] = "err"
                 continue
-            found = self.pipe.analyze(cam, img, time.time())
-            summary[cam.name] = len(found)
-            self.maybe_record(cam, max((x.score for x in found if x.score is not None), default=None))
+            summary[cam.name] = self.analyze_and_record(cam, img)
         return summary
 
     def housekeeping(self):
