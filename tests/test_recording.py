@@ -1,5 +1,6 @@
 """Streaming and recording, against a fake camera server."""
 import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -81,7 +82,9 @@ def test_recorder_keeps_footage_and_stops_stream(tmp_path, monkeypatch):
     monkeypatch.setattr(recorder, "encode", lambda chunks, out, enc: saved.extend(chunks) or 9.0)
     st = FakeStream([[], [Footage(b"a", 3, REAL), Footage(b"b", 3, REAL)], [Footage(b"c", 3, REAL)]])
     pipe = fake_pipe(tmp_path, [0.9], post_roll_seconds=1.2)
-    recorder.Recorder(pipe, CAM, st).run()
+    r = recorder.Recorder(pipe, CAM, st)
+    r.run()
+    assert r.cooldown == 600
     assert saved == [b"a", b"b", b"c"] and st.stopped
     assert pipe.store.db.execute("SELECT status, best_score FROM clips").fetchone()[:] == ("done", 0.9)
 
@@ -104,8 +107,32 @@ def test_stream_runs_during_analysis_and_is_handed_over(tmp_path, monkeypatch, s
     w = worker.Worker.__new__(worker.Worker)
     w.pipe = fake_pipe(tmp_path, [score])
     w.cfg, w.store, w.recorders, w.lock = w.pipe.cfg, w.pipe.store, {}, threading.Lock()
+    w.cooldown_until = {}
     analyze = w.pipe.analyze
     w.pipe.analyze = lambda *a: events.append("analyze") or analyze(*a)
     assert w.analyze_and_record(CAM, REAL) == 1
     assert events == ["start", "analyze", "record" if recorded else "stop"]
     assert recs == ([stream] if recorded else [])
+
+
+def test_still_dog_gets_the_longer_cooldown_and_dropped_clips_none(tmp_path, monkeypatch):
+    monkeypatch.setattr(recorder, "encode", lambda chunks, out, enc: 9.0)
+    batches = [[Footage(b"x", 3, REAL)] * 2] + [[]] * 1 + [[Footage(b"x", 3, REAL)] * 2] * 20
+    still = recorder.Recorder(fake_pipe(tmp_path, [0.9] * 20, stop_when_still_seconds=1.2), CAM, FakeStream(batches))
+    still.run()
+    assert still.cooldown == 1800
+    dropped = recorder.Recorder(fake_pipe(tmp_path, [0.1] * 20, post_roll_seconds=0.6), CAM, FakeStream(batches))
+    dropped.run()
+    assert dropped.cooldown == 0
+
+
+def test_cooldown_is_per_cam(tmp_path):
+    w = worker.Worker.__new__(worker.Worker)
+    w.pipe = fake_pipe(tmp_path, [])
+    w.cfg, w.store, w.lock = w.pipe.cfg, w.pipe.store, threading.Lock()
+    w.recorders, w.cooldown_until = {CAM.name: None}, {}
+    other = config.Cam(name="Yard", camera_num=2, viewer_id=2)
+    w._rec_done(CAM, 600)
+    assert not w._can_record(CAM) and w._can_record(other)
+    w.cooldown_until[CAM.name] = time.monotonic() - 1
+    assert w._can_record(CAM)

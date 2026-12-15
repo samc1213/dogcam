@@ -126,6 +126,9 @@ class Record(BaseModel):
     # means the motion score between checks stays below still_motion.
     stop_when_still_seconds: float = 45
     still_motion: float = 0.08
+    # After saving a clip, wait this long before recording the same cam again.
+    cooldown_seconds: float = 600
+    still_cooldown_seconds: float = 1800  # same, if the clip ended because the dog was still
 
 
 class Cap(BaseModel):

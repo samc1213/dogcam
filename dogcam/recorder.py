@@ -150,6 +150,7 @@ class Recorder(threading.Thread):
         super().__init__(name=f"rec-{cam.slug}", daemon=True)
         self.pipe, self.cam, self.stream, self.on_done = pipe, cam, stream, on_done
         self.stop_flag = threading.Event()
+        self.cooldown = 0.0  # how long to leave this cam alone afterwards
 
     def run(self):
         try:
@@ -159,7 +160,7 @@ class Recorder(threading.Thread):
         finally:
             self.stream.stop()
             if self.on_done:
-                self.on_done(self.cam)
+                self.on_done(self.cam, self.cooldown)
 
     def _run(self):
         pipe, cam, rc = self.pipe, self.cam, self.pipe.cfg.record
@@ -174,6 +175,7 @@ class Recorder(threading.Thread):
         prev = None  # (img, box) of the last confident sighting
         motions: list[float] = []
         unchecked = 0  # segments since the last check
+        still = False
         while not self.stop_flag.is_set():
             new = self.stream.drain()
             if new and not chunks:
@@ -211,23 +213,26 @@ class Recorder(threading.Thread):
                 break
             if chunks and rc.stop_when_still_seconds and now - last_moving > rc.stop_when_still_seconds:
                 log.info("%s: dog is still, ending clip", cam.name)
+                still = True
                 break
             self.stop_flag.wait(0.5)
         self.stream.stop()
-        self._finish(clip_id, t0, chunks, seconds, best, best_img, motions)
+        if self._finish(clip_id, t0, chunks, seconds, best, best_img, motions):
+            self.cooldown = rc.still_cooldown_seconds if still else rc.cooldown_seconds
 
-    def _finish(self, clip_id, t0, chunks, seconds, best, best_img, motions):
+    def _finish(self, clip_id, t0, chunks, seconds, best, best_img, motions) -> bool:
+        """Save or drop the clip; returns whether it was saved."""
         pipe, cam, store = self.pipe, self.cam, self.pipe.store
         rc, pol = pipe.cfg.record, pipe.cfg.storage.clips
         motion = float(np.percentile(motions, 75)) if motions else 0.0
         if best_img is None:
             store.finish_clip(clip_id, None, None, None, None, time.time(), None)
             log.info("%s: dog not confirmed after the trigger (%.0fs), dropped", cam.name, seconds)
-            return
+            return False
         if seconds < rc.min_clip_seconds:
             store.finish_clip(clip_id, None, None, None, None, time.time(), None)
             log.info("%s: clip too short (%.0fs), dropped", cam.name, seconds)
-            return
+            return False
         stamp = datetime.fromtimestamp(t0).strftime("%Y-%m-%d/%H%M%S") + f"_{clip_id}"
         with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False, dir=store.dir) as f:
             tmp = Path(f.name)
@@ -237,10 +242,11 @@ class Recorder(threading.Thread):
             if pol.interest.min_to_keep and janitor.interest(row, pol.interest, t0) < pol.interest.min_to_keep:
                 store.finish_clip(clip_id, None, None, None, None, time.time(), None)
                 log.info("%s: clip below min interest, dropped", cam.name)
-                return
+                return False
             store.finish_clip(clip_id, f"clips/{stamp}_{cam.slug}.mp4", tmp,
                               f"thumbs/{stamp}_{cam.slug}.jpg", jpeg(best_img, 80, 640),
                               t0 + dur, best, motion)
             log.info("%s: saved %.0fs clip, motion %.2f, score %.2f", cam.name, dur, motion, best)
+            return True
         finally:
             tmp.unlink(missing_ok=True)

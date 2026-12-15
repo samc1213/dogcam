@@ -33,13 +33,15 @@ class Worker:
         self.store = store
         self.pipe = Pipeline(cfg, store)
         self.recorders: dict[str, Recorder] = {}
+        self.cooldown_until: dict[str, float] = {}  # by cam name, time.monotonic()
         self.lock = threading.Lock()
         self.pool = ThreadPoolExecutor(max(1, len(cfg.source.cams)))
         self.last_janitor = 0.0
 
     # -- recording ---------------------------------------------------------
-    def _rec_done(self, cam: Cam):
+    def _rec_done(self, cam: Cam, cooldown: float):
         with self.lock:
+            self.cooldown_until[cam.name] = time.monotonic() + cooldown
             self.recorders.pop(cam.name, None)
             self._publish_state()
 
@@ -49,6 +51,7 @@ class Worker:
     def _can_record(self, cam: Cam) -> bool:
         rc = self.cfg.record
         return (rc.enabled and self.pipe.threshold is not None
+                and time.monotonic() >= self.cooldown_until.get(cam.name, 0)
                 and cam.name not in self.recorders and len(self.recorders) < rc.max_concurrent)
 
     def analyze_and_record(self, cam: Cam, img) -> int:
