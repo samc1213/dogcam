@@ -113,3 +113,15 @@ def test_last_seen_needs_confirmation_and_skips_not_mine(tmp_path):
     assert last_confirmed_sighting(st, 0.8)["key"] == "b"
     add("me", 4000, "Room D", 0.10, "mine")     # a "mine" label counts on its own
     assert last_confirmed_sighting(st, 0.8)["key"] == "me"
+
+
+def test_last_seen_does_not_rescan_unlabelled_crops(tmp_path):
+    from dogcam.web import last_confirmed_sighting
+    st = Store(tmp_path)
+    queries = []
+    st.db.set_trace_callback(queries.append)
+    last_confirmed_sighting(st, 0.8)
+    st.db.set_trace_callback(None)
+    plan = " ".join(r["detail"] for r in st.db.execute("EXPLAIN QUERY PLAN " + queries[0]))
+    assert "crops_cam_t (cam=? AND t>? AND t<?)" in plan
+    assert "crops_label" not in plan

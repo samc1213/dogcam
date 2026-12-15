@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS crops(
   labeled_t REAL,
   clip_id INTEGER);
 CREATE INDEX IF NOT EXISTS crops_t ON crops(t);
+CREATE INDEX IF NOT EXISTS crops_cam_t ON crops(cam, t);
 CREATE INDEX IF NOT EXISTS crops_label ON crops(label);
 CREATE INDEX IF NOT EXISTS crops_frame ON crops(frame_key);
 CREATE INDEX IF NOT EXISTS crops_clip ON crops(clip_id);
